@@ -1,0 +1,694 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>비트 메이커 - 리얼 가상 드럼 키트</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&family=Noto+Sans+KR:wght@300;400;700&display=swap');
+        
+        body {
+            font-family: 'Poppins', 'Noto Sans KR', sans-serif;
+            background: radial-gradient(circle at center, #0f172a 0%, #020617 100%);
+        }
+        
+        /* 실제 드럼 파트들의 입체 효과 및 공통 애니메이션 */
+        .drum-element {
+            transition: transform 0.05s ease, filter 0.05s ease, box-shadow 0.05s ease;
+            cursor: pointer;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+
+        /* 드럼 타격 시 안으로 쑥 들어가는 깊이감 표현 */
+        .drum-element:active, .drum-element.active {
+            transform: scale(0.94) translateY(2px) !important;
+            filter: brightness(1.25) contrast(1.1);
+            box-shadow: 0 0 30px rgba(168, 85, 247, 0.4);
+        }
+
+        /* 심벌류 전용 흔들림(Wobble) 효과 */
+        .cymbal-element:active, .cymbal-element.active {
+            transform: scale(0.96) rotate(3deg) !important;
+            filter: brightness(1.3);
+            box-shadow: 0 10px 25px rgba(245, 158, 11, 0.4);
+        }
+
+        /* 금속 질감 (conic-gradient 사용) */
+        .metallic-cymbal {
+            background: conic-gradient(
+                from 0deg,
+                #f59e0b 0deg,
+                #d97706 60deg,
+                #fbbf24 120deg,
+                #b45309 180deg,
+                #f59e0b 240deg,
+                #fcd34d 300deg,
+                #d97706 360deg
+            );
+            box-shadow: 
+                inset 0 0 15px rgba(0,0,0,0.4),
+                0 10px 15px -3px rgba(0, 0, 0, 0.5), 
+                0 4px 6px -4px rgba(0, 0, 0, 0.5);
+        }
+
+        /* 드럼 헤드 테두리 림(Rim) 표현 */
+        .drum-rim {
+            border: 6px solid #94a3b8;
+            box-shadow: 
+                inset 0 0 12px rgba(0,0,0,0.6),
+                0 12px 20px rgba(0,0,0,0.5);
+        }
+    </style>
+</head>
+<body class="min-h-screen text-gray-100 flex flex-col justify-between overflow-x-hidden select-none">
+
+    <!-- 헤더 영역 -->
+    <header class="p-5 border-b border-slate-800 bg-slate-950/60 backdrop-blur-md">
+        <div class="max-w-6xl mx-auto flex flex-col sm:flex-row justify-between items-center gap-4">
+            <div class="flex items-center gap-3">
+                <div class="p-2.5 bg-indigo-600 rounded-xl shadow-lg shadow-indigo-500/30">
+                    <i data-lucide="music" class="w-6 h-6 text-white"></i>
+                </div>
+                <div>
+                    <h1 class="text-xl font-bold tracking-wider bg-gradient-to-r from-indigo-400 via-purple-400 to-pink-500 bg-clip-text text-transparent">BEATSMITH PRO</h1>
+                    <p class="text-xs text-slate-400">가상 입체 시뮬레이션 드럼 세트</p>
+                </div>
+            </div>
+            
+            <div class="flex items-center gap-4">
+                <button id="btn-init-audio" class="px-4 py-2 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white rounded-lg font-semibold text-sm shadow-md transition-all flex items-center gap-2">
+                    <i data-lucide="power" class="w-4 h-4"></i>
+                    <span>오디오 엔진 켜기</span>
+                </button>
+                <div class="text-xs bg-slate-900 px-3 py-1.5 rounded-md text-slate-400 border border-slate-800 flex items-center gap-1.5">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                    <span>Web Audio Synth 활성</span>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- 메인 콘텐츠 영역 -->
+    <main class="flex-grow max-w-5xl w-full mx-auto p-4 flex flex-col justify-center items-center gap-6 my-2">
+        
+        <!-- 오디오 초기화 경고 안내 -->
+        <div id="audio-warning" class="w-full max-w-xl bg-indigo-950/40 border border-indigo-500/30 rounded-xl p-4 text-center text-sm text-indigo-200 shadow-xl backdrop-blur-sm">
+            <p class="mb-1">🥁 아래의 <strong>실제 드럼 키트 파트들</strong>을 터치하거나 키보드 키를 입력하세요!</p>
+            <p class="text-xs text-indigo-400">사운드가 나지 않는다면 우측 상단의 '오디오 엔진 켜기' 버튼을 클릭해 주세요.</p>
+        </div>
+
+        <!-- 스크린 대시보드 -->
+        <div class="w-full max-w-3xl h-14 bg-black/90 rounded-xl border border-slate-800 flex items-center justify-between px-6 relative overflow-hidden shadow-inner">
+            <div class="flex flex-col">
+                <span id="playing-indicator" class="text-[10px] text-indigo-400 font-mono tracking-widest">DRUM KIT STATUS</span>
+                <span id="key-pressed-indicator" class="text-base font-bold text-white tracking-wide h-6">-</span>
+            </div>
+            <!-- 가상 이퀄라이저 애니메이션 막대 -->
+            <div class="flex items-end gap-1 h-8">
+                <div class="eq-bar w-1 h-1/4 bg-indigo-500 rounded-full transition-all duration-75"></div>
+                <div class="eq-bar w-1 h-1/2 bg-purple-400 rounded-full transition-all duration-75"></div>
+                <div class="eq-bar w-1 h-3/4 bg-pink-500 rounded-full transition-all duration-75"></div>
+                <div class="eq-bar w-1 h-1/3 bg-pink-400 rounded-full transition-all duration-75"></div>
+                <div class="eq-bar w-1 h-full bg-indigo-600 rounded-full transition-all duration-75"></div>
+            </div>
+        </div>
+
+        <!-- 3D 스타일 실제 드럼 세트 배치 구역 -->
+        <div class="w-full max-w-3xl aspect-[1.5/1] sm:aspect-[1.7/1] bg-slate-900/25 border border-slate-800/80 rounded-[32px] p-4 sm:p-8 shadow-2xl relative overflow-hidden">
+            
+            <!-- 드럼 스탠드 기둥들 (배경 선으로 구조적 일체감 형성) -->
+            <svg class="absolute inset-0 w-full h-full pointer-events-none stroke-slate-800 stroke-[3] opacity-40" xmlns="http://www.w3.org/2000/svg">
+                <!-- 하드웨어 스탠드 라인 그리기 -->
+                <line x1="15%" y1="20%" x2="50%" y2="75%" />
+                <line x1="85%" y1="20%" x2="50%" y2="75%" />
+                <line x1="15%" y1="55%" x2="25%" y2="65%" />
+                <line x1="85%" y1="55%" x2="75%" y2="65%" />
+                <line x1="33%" y1="35%" x2="50%" y2="75%" />
+                <line x1="66%" y1="35%" x2="50%" y2="75%" />
+            </svg>
+
+            <!-- ================= [ 드럼 세트 레이아웃 시작 ] ================= -->
+
+            <!-- 1. Crash Cymbal (크래시 심벌 - 좌측 최상단) -->
+            <div data-key="KeyA" data-sound="crash" class="drum-element cymbal-element absolute metallic-cymbal rounded-full flex flex-col items-center justify-center text-slate-950 font-bold" 
+                 style="left: 6%; top: 3%; width: 22%; aspect-ratio: 1/1;">
+                <div class="absolute inset-0 rounded-full border-2 border-amber-300/30"></div>
+                <!-- 하이라이트 동심원 디자인 -->
+                <div class="w-2/3 h-2/3 rounded-full border border-black/10 flex items-center justify-center">
+                    <div class="w-1/3 h-1/3 rounded-full bg-amber-700/40 border border-black/20 flex items-center justify-center">
+                        <span class="text-[10px] sm:text-xs">A</span>
+                    </div>
+                </div>
+                <span class="absolute bottom-1 sm:bottom-2 text-[9px] sm:text-[11px] tracking-tight uppercase font-extrabold opacity-90">CRASH</span>
+            </div>
+
+            <!-- 2. Ride Cymbal (라이드 심벌 - 우측 최상단) -->
+            <div data-key="KeyS" data-sound="ride" class="drum-element cymbal-element absolute metallic-cymbal rounded-full flex flex-col items-center justify-center text-slate-950 font-bold" 
+                 style="right: 6%; top: 3%; width: 25%; aspect-ratio: 1/1;">
+                <div class="absolute inset-0 rounded-full border-2 border-amber-300/30"></div>
+                <div class="w-2/3 h-2/3 rounded-full border border-black/10 flex items-center justify-center">
+                    <div class="w-1/4 h-1/4 rounded-full bg-amber-700/40 border border-black/20 flex items-center justify-center">
+                        <span class="text-[10px] sm:text-xs">S</span>
+                    </div>
+                </div>
+                <span class="absolute bottom-1 sm:bottom-3 text-[9px] sm:text-[11px] tracking-tight uppercase font-extrabold opacity-90">RIDE</span>
+            </div>
+
+            <!-- 3. Hi-Hat Open / Close (하이햇 - 좌측 중단) -->
+            <!-- 리얼 드럼처럼 하이햇 패드를 하나로 묶고 두 사운드 키를 겹쳐 배치 -->
+            <div class="absolute" style="left: 3%; top: 35%; width: 20%; aspect-ratio: 1/1;">
+                <!-- 하이햇 본체 -->
+                <div class="relative w-full h-full">
+                    <!-- 하이햇 클로즈 영역 (윗부분 터치) -->
+                    <div data-key="KeyL" data-sound="hihatClose" class="drum-element cymbal-element absolute inset-0 rounded-full metallic-cymbal flex flex-col items-center justify-center text-slate-950 font-bold" style="background: conic-gradient(from 45deg, #eab308, #ca8a04, #fef08a, #854d0e, #eab308);">
+                        <div class="absolute inset-0 rounded-full border-2 border-yellow-300/30"></div>
+                        <div class="w-1/2 h-1/2 rounded-full border border-black/15 flex items-center justify-center bg-yellow-600/20">
+                            <span class="text-[10px] sm:text-xs">L / D</span>
+                        </div>
+                        <span class="absolute bottom-2 text-[8px] sm:text-[10px] tracking-tighter uppercase font-extrabold opacity-90">HI-HAT</span>
+                    </div>
+                    <!-- 하이햇 오픈 유도 가이드 단추 (구석 터치용 데코) -->
+                    <div data-key="KeyD" data-sound="hihatOpen" class="drum-element absolute top-0 right-0 w-8 h-8 rounded-full bg-amber-500 border border-amber-300 text-slate-950 font-black text-[9px] flex items-center justify-center shadow-md hover:scale-110 active:scale-95" title="오픈 하이햇">
+                        D
+                    </div>
+                </div>
+            </div>
+
+            <!-- 4. Tom 1 (하이 탐탐 - 중앙 좌측) -->
+            <div data-key="KeyF" data-sound="tomHigh" class="drum-element drum-rim absolute rounded-full bg-gradient-to-b from-slate-700 to-slate-900 flex flex-col items-center justify-center" 
+                 style="left: 27%; top: 16%; width: 17%; aspect-ratio: 1/1;">
+                <!-- 드럼 헤드 내피 -->
+                <div class="w-[88%] h-[88%] rounded-full bg-gradient-to-tr from-cyan-950 via-cyan-900 to-cyan-800 border-2 border-cyan-500/30 flex flex-col items-center justify-center shadow-inner">
+                    <kbd class="px-1.5 py-0.5 bg-black/40 rounded text-[9px] sm:text-xs font-bold text-cyan-300 mb-0.5">F</kbd>
+                    <span class="text-[8px] sm:text-[10px] text-cyan-200 font-bold tracking-tight uppercase">TOM 1</span>
+                </div>
+            </div>
+
+            <!-- 5. Tom 2 (미드 탐탐 - 중앙 우측) -->
+            <div data-key="KeyG" data-sound="tomMid" class="drum-element drum-rim absolute rounded-full bg-gradient-to-b from-slate-700 to-slate-900 flex flex-col items-center justify-center" 
+                 style="right: 27%; top: 16%; width: 18%; aspect-ratio: 1/1;">
+                <div class="w-[88%] h-[88%] rounded-full bg-gradient-to-tr from-blue-950 via-blue-900 to-blue-800 border-2 border-blue-500/30 flex flex-col items-center justify-center shadow-inner">
+                    <kbd class="px-1.5 py-0.5 bg-black/40 rounded text-[9px] sm:text-xs font-bold text-blue-300 mb-0.5">G</kbd>
+                    <span class="text-[8px] sm:text-[10px] text-blue-200 font-bold tracking-tight uppercase">TOM 2</span>
+                </div>
+            </div>
+
+            <!-- 6. Floor Tom (플로어 탐탐 - 우측 하단) -->
+            <div data-key="KeyH" data-sound="tomFloor" class="drum-element drum-rim absolute rounded-full bg-gradient-to-b from-slate-700 to-slate-900 flex flex-col items-center justify-center" 
+                 style="right: 5%; bottom: 6%; width: 23%; aspect-ratio: 1/1;">
+                <div class="w-[88%] h-[88%] rounded-full bg-gradient-to-tr from-indigo-950 via-indigo-900 to-indigo-800 border-2 border-indigo-500/30 flex flex-col items-center justify-center shadow-inner">
+                    <kbd class="px-1.5 py-0.5 bg-black/40 rounded text-[10px] sm:text-xs font-bold text-indigo-300 mb-0.5">H</kbd>
+                    <span class="text-[9px] sm:text-[11px] text-indigo-200 font-extrabold tracking-tight uppercase">FLOOR TOM</span>
+                </div>
+            </div>
+
+            <!-- 7. Snare Drum (스네어 드럼 - 좌측 하단) -->
+            <div data-key="KeyJ" data-sound="snare" class="drum-element drum-rim absolute rounded-full bg-gradient-to-b from-slate-600 to-slate-800 flex flex-col items-center justify-center" 
+                 style="left: 6%; bottom: 6%; width: 22%; aspect-ratio: 1/1;">
+                <!-- 붉은 라인 드럼 헤드 외곽선 -->
+                <div class="absolute inset-0.5 rounded-full border border-rose-500/40 pointer-events-none"></div>
+                <!-- 드럼 헤드 내피 (스네어 느낌의 미색 또는 펄그레이 느낌) -->
+                <div class="w-[88%] h-[88%] rounded-full bg-gradient-to-tr from-rose-950 via-rose-900 to-rose-800 border-2 border-rose-500/30 flex flex-col items-center justify-center shadow-inner relative">
+                    <div class="absolute w-full h-[2px] bg-white/10 top-1/2 rotate-12 pointer-events-none"></div> <!-- 스네어 와이어 이미지 표현 -->
+                    <kbd class="px-1.5 py-0.5 bg-black/40 rounded text-[10px] sm:text-xs font-bold text-rose-300 mb-0.5">J</kbd>
+                    <span class="text-[10px] sm:text-xs text-white font-extrabold tracking-tight uppercase">SNARE</span>
+                </div>
+            </div>
+
+            <!-- 8. Bass Drum (베이스 드럼 킥 - 중앙 밑바닥 깊은 곳) -->
+            <!-- 드럼 키트의 뼈대를 이루며 가장 거대하게 배치됩니다. -->
+            <div data-key="KeyK" data-sound="kick" class="drum-element drum-rim absolute rounded-full bg-slate-950 border-[8px] border-slate-700 flex flex-col items-center justify-center" 
+                 style="left: 34%; bottom: 4%; width: 32%; aspect-ratio: 1/1; z-index: 10;">
+                <div class="absolute inset-2 rounded-full border-4 border-purple-500/30 animate-pulse"></div>
+                <div class="w-[88%] h-[88%] rounded-full bg-gradient-to-tr from-purple-950 via-slate-950 to-purple-900 flex flex-col items-center justify-center shadow-inner relative">
+                    <!-- 중앙 킥 타격 패드 데코 -->
+                    <div class="w-1/3 h-1/3 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center">
+                        <kbd class="px-2 py-0.5 bg-black/40 rounded text-xs font-bold text-purple-300">K</kbd>
+                    </div>
+                    <span class="absolute bottom-3 text-[10px] sm:text-xs text-purple-400 font-extrabold tracking-widest uppercase">BASS KICK</span>
+                </div>
+            </div>
+
+            <!-- ================= [ 드럼 세트 레이아웃 끝 ] ================= -->
+
+        </div>
+
+        <!-- 볼륨 조절 및 부가 컨트롤러 -->
+        <div class="w-full max-w-xl bg-slate-900/40 border border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-lg backdrop-blur-sm">
+            <div class="flex items-center gap-3 w-full sm:w-auto">
+                <i data-lucide="volume-2" class="w-5 h-5 text-indigo-400"></i>
+                <span class="text-sm font-medium text-slate-300 whitespace-nowrap">볼륨</span>
+                <input type="range" id="master-volume" min="0" max="1" step="0.05" value="0.70" class="w-full sm:w-36 h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-indigo-500">
+                <span id="volume-val" class="text-xs text-slate-400 font-mono w-8 text-right">70%</span>
+            </div>
+            
+            <div class="flex gap-2 w-full sm:w-auto justify-end">
+                <button id="btn-demo" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 hover:border-slate-600 rounded-lg text-xs font-semibold tracking-wider flex items-center gap-1.5 transition-all text-indigo-300">
+                    <i data-lucide="play" class="w-3.5 h-3.5"></i>
+                    자동 데모 패턴
+                </button>
+                <button id="btn-stop-demo" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 hover:border-slate-600 rounded-lg text-xs font-semibold tracking-wider flex items-center gap-1.5 transition-all text-rose-300 hidden">
+                    <i data-lucide="square" class="w-3.5 h-3.5"></i>
+                    패턴 중지
+                </button>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- 푸터 정보 영역 -->
+    <footer class="p-4 border-t border-slate-800 bg-slate-950/40 text-center text-[10px] sm:text-xs text-slate-500">
+        <p>키보드 핫키: A(Crash) | S(Ride) | D(Open HH) | L(Close HH) | F(Tom1) | G(Tom2) | H(Floor Tom) | J(Snare) | K(Kick)</p>
+    </footer>
+
+    <!-- 오디오 합성 및 제어 스크립트 -->
+    <script>
+        // Lucide 아이콘 로드
+        lucide.createIcons();
+
+        let audioCtx = null;
+        let masterGainNode = null;
+        let isDemoPlaying = false;
+        let demoInterval = null;
+
+        const volumeSlider = document.getElementById('master-volume');
+        const volumeVal = document.getElementById('volume-val');
+        
+        volumeSlider.addEventListener('input', (e) => {
+            const vol = parseFloat(e.target.value);
+            volumeVal.textContent = `${Math.round(vol * 100)}%`;
+            if (masterGainNode) {
+                masterGainNode.gain.setValueAtTime(vol, audioCtx.currentTime);
+            }
+        });
+
+        // Web Audio API 오디오 컨텍스트 셋업
+        function initAudio() {
+            if (audioCtx) return;
+            
+            const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+            audioCtx = new AudioContextClass();
+            
+            masterGainNode = audioCtx.createGain();
+            masterGainNode.gain.setValueAtTime(parseFloat(volumeSlider.value), audioCtx.currentTime);
+            masterGainNode.connect(audioCtx.destination);
+            
+            document.getElementById('audio-warning').classList.add('hidden');
+            const initBtn = document.getElementById('btn-init-audio');
+            initBtn.classList.remove('from-emerald-500', 'to-teal-600');
+            initBtn.classList.add('from-indigo-600', 'to-purple-600');
+            initBtn.querySelector('span').textContent = "오디오 준비 완료";
+            
+            updateDisplay("SYSTEM", "AUDIO SYNTHESIZER READY");
+        }
+
+        function playNode(node) {
+            if (!audioCtx) initAudio();
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+            node.connect(masterGainNode);
+        }
+
+        // --- 무손실 가상 드럼 신디사이징 로직 ---
+        const DrumSynthesizer = {
+            kick: () => {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'sine';
+                
+                osc.frequency.setValueAtTime(140, audioCtx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.28);
+                
+                gain.gain.setValueAtTime(1.4, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
+                
+                osc.connect(gain);
+                playNode(gain);
+                
+                osc.start(audioCtx.currentTime);
+                osc.stop(audioCtx.currentTime + 0.32);
+            },
+
+            snare: () => {
+                const now = audioCtx.currentTime;
+                
+                // 타격 순간 알맹이 소리 (삼각파 슬라이드)
+                const osc = audioCtx.createOscillator();
+                const oscGain = audioCtx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(180, now);
+                osc.frequency.exponentialRampToValueAtTime(120, now + 0.08);
+                
+                oscGain.gain.setValueAtTime(0.6, now);
+                oscGain.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+                
+                osc.connect(oscGain);
+                playNode(oscGain);
+                osc.start(now);
+                osc.stop(now + 0.12);
+                
+                // 와이어 철사 소리 합성 (노이즈 버퍼 가공)
+                const bufferSize = audioCtx.sampleRate * 0.2;
+                const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = Math.random() * 2 - 1;
+                }
+                
+                const noiseNode = audioCtx.createBufferSource();
+                noiseNode.buffer = buffer;
+                
+                const noiseFilter = audioCtx.createBiquadFilter();
+                noiseFilter.type = 'highpass';
+                noiseFilter.frequency.value = 1200;
+                
+                const noiseGain = audioCtx.createGain();
+                noiseGain.gain.setValueAtTime(0.9, now);
+                noiseGain.gain.exponentialRampToValueAtTime(0.01, now + 0.18);
+                
+                noiseNode.connect(noiseFilter);
+                noiseFilter.connect(noiseGain);
+                playNode(noiseGain);
+                
+                noiseNode.start(now);
+                noiseNode.stop(now + 0.2);
+            },
+
+            hihatClose: () => {
+                const now = audioCtx.currentTime;
+                const bufferSize = audioCtx.sampleRate * 0.04;
+                const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = Math.random() * 2 - 1;
+                }
+
+                const source = audioCtx.createBufferSource();
+                source.buffer = buffer;
+
+                const filter = audioCtx.createBiquadFilter();
+                filter.type = 'bandpass';
+                filter.frequency.value = 11000;
+
+                const gain = audioCtx.createGain();
+                gain.gain.setValueAtTime(0.5, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.035);
+
+                source.connect(filter);
+                filter.connect(gain);
+                playNode(gain);
+
+                source.start(now);
+                source.stop(now + 0.04);
+            },
+
+            hihatOpen: () => {
+                const now = audioCtx.currentTime;
+                const bufferSize = audioCtx.sampleRate * 0.35;
+                const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = Math.random() * 2 - 1;
+                }
+
+                const source = audioCtx.createBufferSource();
+                source.buffer = buffer;
+
+                const filter = audioCtx.createBiquadFilter();
+                filter.type = 'bandpass';
+                filter.frequency.value = 9000;
+
+                const gain = audioCtx.createGain();
+                gain.gain.setValueAtTime(0.4, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+
+                source.connect(filter);
+                filter.connect(gain);
+                playNode(gain);
+
+                source.start(now);
+                source.stop(now + 0.35);
+            },
+
+            playTom: (pitch) => {
+                const now = audioCtx.currentTime;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(pitch, now);
+                osc.frequency.exponentialRampToValueAtTime(pitch * 0.45, now + 0.35);
+                
+                gain.gain.setValueAtTime(0.9, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.38);
+                
+                osc.connect(gain);
+                playNode(gain);
+                
+                osc.start(now);
+                osc.stop(now + 0.4);
+            },
+            tomHigh: () => DrumSynthesizer.playTom(230),
+            tomMid: () => DrumSynthesizer.playTom(170),
+            tomFloor: () => DrumSynthesizer.playTom(105),
+
+            crash: () => {
+                const now = audioCtx.currentTime;
+                const ratios = [320, 440, 560, 680, 800];
+                ratios.forEach(freq => {
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    
+                    osc.type = 'triangle';
+                    osc.frequency.value = freq;
+                    
+                    gain.gain.setValueAtTime(0.12, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.75);
+                    
+                    osc.connect(gain);
+                    playNode(gain);
+                    
+                    osc.start(now);
+                    osc.stop(now + 0.8);
+                });
+
+                const bufferSize = audioCtx.sampleRate * 1.2;
+                const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = Math.random() * 2 - 1;
+                }
+
+                const noise = audioCtx.createBufferSource();
+                noise.buffer = buffer;
+
+                const filter = audioCtx.createBiquadFilter();
+                filter.type = 'highpass';
+                filter.frequency.value = 3500;
+
+                const noiseGain = audioCtx.createGain();
+                noiseGain.gain.setValueAtTime(0.4, now);
+                noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 1.1);
+
+                noise.connect(filter);
+                filter.connect(noiseGain);
+                playNode(noiseGain);
+
+                noise.start(now);
+                noise.stop(now + 1.2);
+            },
+
+            ride: () => {
+                const now = audioCtx.currentTime;
+                const frequencies = [750, 1200, 1650];
+                
+                frequencies.forEach((freq, idx) => {
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    
+                    osc.type = 'sine';
+                    osc.frequency.value = freq;
+                    
+                    const initialVol = idx === 0 ? 0.3 : 0.15;
+                    gain.gain.setValueAtTime(initialVol, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 1.5);
+                    
+                    osc.connect(gain);
+                    playNode(gain);
+                    
+                    osc.start(now);
+                    osc.stop(now + 1.6);
+                });
+            }
+        };
+
+        // ----------------- [ 이벤트 바인딩 및 가상 드럼 제어 ] -----------------
+        
+        const drumElements = document.querySelectorAll('.drum-element');
+        const keyIndicator = document.getElementById('key-pressed-indicator');
+        const playIndicator = document.getElementById('playing-indicator');
+        const eqBars = document.querySelectorAll('.eq-bar');
+
+        // 드럼별 명칭 사전
+        const soundNames = {
+            crash: '크래시 심벌 (A)',
+            ride: '라이드 심벌 (S)',
+            hihatOpen: '오픈 하이햇 (D)',
+            hihatClose: '클로즈 하이햇 (L)',
+            tomHigh: '하이 탐탐 (F)',
+            tomMid: '미드 탐탐 (G)',
+            tomFloor: '플로어 탐탐 (H)',
+            snare: '스네어 드럼 (J)',
+            kick: '베이스 드럼 킥 (K)'
+        };
+
+        // 키보드 키 코드 매핑
+        const keyMap = {
+            'KeyA': 'crash',
+            'KeyS': 'ride',
+            'KeyD': 'hihatOpen',
+            'KeyL': 'hihatClose',
+            'KeyF': 'tomHigh',
+            'KeyG': 'tomMid',
+            'KeyH': 'tomFloor',
+            'KeyJ': 'snare',
+            'KeyK': 'kick'
+        };
+
+        // 드럼 타격 중심 처리 함수
+        function hitDrum(soundKey) {
+            if (!audioCtx) initAudio();
+
+            if (DrumSynthesizer[soundKey]) {
+                DrumSynthesizer[soundKey]();
+                updateDisplay(soundKey.toUpperCase(), soundNames[soundKey] || soundKey);
+                animateEqualizer();
+            }
+        }
+
+        // 상단 스크린 및 가상 이퀄라이저 제어
+        function updateDisplay(code, name) {
+            playIndicator.textContent = code;
+            keyIndicator.textContent = name;
+        }
+
+        function animateEqualizer() {
+            eqBars.forEach(bar => {
+                const randomHeight = Math.floor(Math.random() * 85) + 15;
+                bar.style.height = `${randomHeight}%`;
+                setTimeout(() => {
+                    bar.style.height = `15%`;
+                }, 120);
+            });
+        }
+
+        // --- 마우스 클릭 및 터치 이벤트 연결 ---
+        drumElements.forEach(element => {
+            const triggerEvent = (e) => {
+                e.preventDefault(); // 더블 탭 스크롤 및 줌 지연 방지
+                const sound = element.getAttribute('data-sound');
+                hitDrum(sound);
+                
+                // 입체 애니메이션 트리거
+                element.classList.add('active');
+                setTimeout(() => element.classList.remove('active'), 80);
+            };
+
+            element.addEventListener('mousedown', triggerEvent);
+            element.addEventListener('touchstart', triggerEvent, { passive: false });
+        });
+
+        // --- 컴퓨터 물리 키보드 리스너 연결 ---
+        window.addEventListener('keydown', (e) => {
+            if (e.repeat) return; // 연속 누름 버그 방지
+            
+            const soundKey = keyMap[e.code];
+            if (soundKey) {
+                const element = document.querySelector(`[data-key="${e.code}"]`);
+                if (element) {
+                    element.classList.add('active');
+                    hitDrum(soundKey);
+                    setTimeout(() => element.classList.remove('active'), 80);
+                }
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            const element = document.querySelector(`[data-key="${e.code}"]`);
+            if (element) {
+                element.classList.remove('active');
+            }
+        });
+
+        // 수동 오디오 시동 연동
+        document.getElementById('btn-init-audio').addEventListener('click', () => {
+            initAudio();
+        });
+
+        // ----------------- [ 가상 데모 리듬 플레이어 ] -----------------
+        const demoRhythm = [
+            { play: () => { DrumSynthesizer.kick(); DrumSynthesizer.hihatClose(); } },
+            { play: () => { DrumSynthesizer.hihatClose(); } },
+            { play: () => { DrumSynthesizer.snare(); DrumSynthesizer.hihatClose(); } },
+            { play: () => { DrumSynthesizer.hihatClose(); } },
+            { play: () => { DrumSynthesizer.kick(); DrumSynthesizer.hihatClose(); } },
+            { play: () => { DrumSynthesizer.kick(); DrumSynthesizer.hihatOpen(); } },
+            { play: () => { DrumSynthesizer.snare(); DrumSynthesizer.hihatClose(); } },
+            { play: () => { DrumSynthesizer.hihatClose(); } }
+        ];
+
+        let step = 0;
+        const btnDemo = document.getElementById('btn-demo');
+        const btnStopDemo = document.getElementById('btn-stop-demo');
+
+        function startDemo() {
+            if (isDemoPlaying) return;
+            initAudio();
+            isDemoPlaying = true;
+            btnDemo.classList.add('hidden');
+            btnStopDemo.classList.remove('hidden');
+            
+            updateDisplay("DEMO MODE", "8-BEAT DRUM PATTERN");
+            
+            demoInterval = setInterval(() => {
+                demoRhythm[step].play();
+                animateEqualizer();
+                
+                // 가상 드럼 UI 활성화 불빛 효과 연동
+                let activeSelector = "";
+                if (step === 0 || step === 4 || step === 5) activeSelector = "[data-sound='kick']";
+                else if (step === 2 || step === 6) activeSelector = "[data-sound='snare']";
+                
+                if (activeSelector) {
+                    const el = document.querySelector(activeSelector);
+                    if (el) {
+                        el.classList.add('active');
+                        setTimeout(() => el.classList.remove('active'), 70);
+                    }
+                }
+                
+                step = (step + 1) % demoRhythm.length;
+            }, 180);
+        }
+
+        function stopDemo() {
+            if (!isDemoPlaying) return;
+            isDemoPlaying = false;
+            clearInterval(demoInterval);
+            btnDemo.classList.remove('hidden');
+            btnStopDemo.classList.add('hidden');
+            updateDisplay("DEMO STOPPED", "READY TO PLAY");
+        }
+
+        btnDemo.addEventListener('click', startDemo);
+        btnStopDemo.addEventListener('click', stopDemo);
+    </script>
+</body>
+</html>
